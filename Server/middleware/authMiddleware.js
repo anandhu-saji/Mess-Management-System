@@ -15,9 +15,16 @@ const protect = async (req, res, next) => {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
         const user = await User.findById(decoded.id).select('-pin');
 
-        if (!user || !user.isActive) {
+        if (!user || user.isDeleted || !user.isActive) {
             res.status(401);
             throw new Error('Not authorized, account inactive or not found');
+        }
+
+        if (user.isBlocked) {
+            res.status(403);
+            throw new Error(
+                'Account is blocked. Contact your Mess Administrator.'
+            );
         }
 
         req.user = user;

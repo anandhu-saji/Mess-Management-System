@@ -1,6 +1,10 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { TOKEN_KEY } from '../api/axiosClient.js';
-import { fetchCurrentUser, loginUser } from '../api/messApi.js';
+import {
+    fetchCurrentUser,
+    loginUser,
+    loginWithGoogle,
+} from '../api/messApi.js';
 
 const AuthContext = createContext(null);
 
@@ -37,13 +41,22 @@ export function AuthProvider({ children }) {
         return data.user;
     };
 
+    const googleLogin = async (credential) => {
+        const data = await loginWithGoogle(credential);
+        localStorage.setItem(TOKEN_KEY, data.token);
+        setUser(data.user);
+        return data.user;
+    };
+
     const logout = () => {
         localStorage.removeItem(TOKEN_KEY);
         setUser(null);
     };
 
     return (
-        <AuthContext.Provider value={{ user, authLoading, login, logout }}>
+        <AuthContext.Provider
+            value={{ user, authLoading, login, googleLogin, logout }}
+        >
             {children}
         </AuthContext.Provider>
     );

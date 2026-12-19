@@ -2,23 +2,38 @@ const User = require('../Models/user');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const sanitizeUser = (user) => ({
-    _id: user._id,
-    name: user.name,
-    email: user.email || '',
-    room: user.room || '',
-    mobile: user.mobile || '',
-    diet: user.diet || 'Non-Veg',
-    cycleStatus: user.cycleStatus || 'Active',
-    role: user.role,
-    isActive: user.isActive,
-    createdAt: user.createdAt,
-});
+const sanitizeUser = (user) => {
+    const now = new Date();
+    const isTempLocked = Boolean(user.lockUntil && user.lockUntil > now);
 
-// GET /api/members
+    return {
+        _id: user._id,
+        name: user.name,
+        email: user.email || '',
+        room: user.room || '',
+        mobile: user.mobile || '',
+        diet: user.diet || 'Non-Veg',
+        cycleStatus: user.cycleStatus || 'Active',
+        role: user.role,
+        isActive: user.isActive,
+        isBlocked: Boolean(user.isBlocked),
+        blockedAt: user.blockedAt || null,
+        isTempLocked,
+        lockUntil: isTempLocked ? user.lockUntil : null,
+        isDeleted: Boolean(user.isDeleted),
+        deletedAt: user.deletedAt || null,
+        createdAt: user.createdAt,
+    };
+};
+
+// GET /api/members?trashed=true|false&search=...
 const getMembers = async (req, res) => {
     const search = String(req.query.search || '').trim();
-    const baseFilter = { isActive: true };
+    const showTrashed = req.query.trashed === 'true';
+
+    const activeFilter = { isDeleted: { $ne: true } };
+    const trashFilter = { isDeleted: true };
+    const baseFilter = showTrashed ? trashFilter : activeFilter;
 
     let queryFilter = baseFilter;
     if (search) {
@@ -35,14 +50,19 @@ const getMembers = async (req, res) => {
         };
     }
 
-    const [members, total] = await Promise.all([
-        User.find(queryFilter).select('-pin').sort({ createdAt: 1 }),
-        User.countDocuments(baseFilter),
+    const sortOrder = showTrashed ? { deletedAt: -1 } : { createdAt: 1 };
+
+    const [members, activeCount, trashCount] = await Promise.all([
+        User.find(queryFilter).select('-pin').sort(sortOrder),
+        User.countDocuments(activeFilter),
+        User.countDocuments(trashFilter),
     ]);
 
     res.json({
         members: members.map(sanitizeUser),
-        total,
+        total: activeCount,
+        activeCount,
+        trashCount,
     });
 };
 
@@ -82,6 +102,12 @@ const createMember = async (req, res) => {
 
     const existingEmail = await User.findOne({ email: cleanEmail });
     if (existingEmail) {
+        if (existingEmail.isDeleted) {
+            res.status(409);
+            throw new Error(
+                'A member with this mail ID is in the Trash Bin. Restore them from Trash instead.'
+            );
+        }
         res.status(409);
         throw new Error('A member with this mail ID already exists');
     }
@@ -109,7 +135,7 @@ const createMember = async (req, res) => {
 // PUT /api/members/:id
 const updateMember = async (req, res) => {
     const member = await User.findById(req.params.id);
-    if (!member) {
+    if (!member || member.isDeleted) {
         res.status(404);
         throw new Error('Member not found');
     }
@@ -140,7 +166,11 @@ const updateMember = async (req, res) => {
         });
         if (duplicateEmail) {
             res.status(409);
-            throw new Error('Another member already uses this mail ID');
+            throw new Error(
+                duplicateEmail.isDeleted
+                    ? 'This mail ID belongs to a member in Trash Bin'
+                    : 'Another member already uses this mail ID'
+            );
         }
         member.email = cleanEmail;
     }
@@ -194,24 +224,84 @@ const updateMember = async (req, res) => {
     });
 };
 
-// DELETE /api/members/:id
-const deleteMember = async (req, res) => {
+// PATCH /api/members/:id/block
+const toggleBlockMember = async (req, res) => {
     const member = await User.findById(req.params.id);
-    if (!member) {
+    if (!member || member.isDeleted) {
         res.status(404);
         throw new Error('Member not found');
     }
 
     if (String(member._id) === String(req.user._id)) {
         res.status(400);
-        throw new Error('You cannot remove your own active admin account');
+        throw new Error('You cannot block your own active admin account');
     }
 
-    await member.deleteOne();
+    const shouldBlock =
+        typeof req.body?.blocked === 'boolean'
+            ? req.body.blocked
+            : !member.isBlocked;
+
+    if (shouldBlock) {
+        member.isBlocked = true;
+        member.blockedAt = new Date();
+    } else {
+        member.isBlocked = false;
+        member.blockedAt = null;
+        member.failedLoginAttempts = 0;
+        member.lockUntil = null;
+    }
+
+    await member.save();
 
     res.json({
-        message: 'Member removed successfully',
-        id: member._id,
+        message: shouldBlock
+            ? `${member.name} has been blocked`
+            : `${member.name} has been unblocked`,
+        member: sanitizeUser(member),
+    });
+};
+
+// DELETE /api/members/:id (Soft delete -> moves to Trash Bin, never removes from MongoDB)
+const deleteMember = async (req, res) => {
+    const member = await User.findById(req.params.id);
+    if (!member || member.isDeleted) {
+        res.status(404);
+        throw new Error('Member not found');
+    }
+
+    if (String(member._id) === String(req.user._id)) {
+        res.status(400);
+        throw new Error('You cannot move your own active admin account to Trash');
+    }
+
+    member.isDeleted = true;
+    member.deletedAt = new Date();
+    member.isActive = false;
+    await member.save();
+
+    res.json({
+        message: `${member.name} moved to Trash Bin`,
+        member: sanitizeUser(member),
+    });
+};
+
+// PATCH /api/members/:id/restore
+const restoreMember = async (req, res) => {
+    const member = await User.findById(req.params.id);
+    if (!member || !member.isDeleted) {
+        res.status(404);
+        throw new Error('Trashed member not found');
+    }
+
+    member.isDeleted = false;
+    member.deletedAt = null;
+    member.isActive = true;
+    await member.save();
+
+    res.json({
+        message: `${member.name} restored from Trash Bin`,
+        member: sanitizeUser(member),
     });
 };
 
@@ -219,5 +309,7 @@ module.exports = {
     getMembers,
     createMember,
     updateMember,
+    toggleBlockMember,
     deleteMember,
+    restoreMember,
 };

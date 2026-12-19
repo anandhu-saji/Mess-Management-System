@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
+import ForgotPasswordPage from './pages/ForgotPasswordPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import MemberDashboard from './pages/MemberDashboard.jsx';
 
@@ -49,6 +50,14 @@ function App() {
                 element={
                     <PublicOnlyRoute>
                         <LoginPage />
+                    </PublicOnlyRoute>
+                }
+            />
+            <Route
+                path="/forgot-password"
+                element={
+                    <PublicOnlyRoute>
+                        <ForgotPasswordPage />
                     </PublicOnlyRoute>
                 }
             />

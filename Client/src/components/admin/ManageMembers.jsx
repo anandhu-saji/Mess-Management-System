@@ -3,6 +3,8 @@ import {
     createMember,
     deleteMember,
     getMembers,
+    restoreMember,
+    toggleBlockMember,
     updateMember,
 } from '../../api/messApi.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -32,30 +34,48 @@ function formatMobile(mobile = '') {
     return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
 }
 
+function formatDate(isoString) {
+    if (!isoString) return '—';
+    return new Date(isoString).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+    });
+}
+
 function ManageMembers({
     addModalOpen,
     onCloseAddModal,
     onTotalChange,
 }) {
     const { user: currentUser } = useAuth();
+    const [viewMode, setViewMode] = useState('active');
     const [members, setMembers] = useState([]);
+    const [activeCount, setActiveCount] = useState(0);
+    const [trashCount, setTrashCount] = useState(0);
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(true);
     const [pageError, setPageError] = useState('');
+    const [pageInfo, setPageInfo] = useState('');
 
     const [editingMember, setEditingMember] = useState(null);
     const [removingMember, setRemovingMember] = useState(null);
+    const [busyMemberId, setBusyMemberId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
     const [formError, setFormError] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
-    const loadMembers = async () => {
+    const loadMembers = async (mode = viewMode) => {
         try {
             setLoading(true);
             setPageError('');
-            const data = await getMembers();
+            const data = await getMembers('', mode === 'trash');
             setMembers(data.members || []);
-            onTotalChange?.(data.total ?? (data.members?.length || 0));
+            const nextActive = data.activeCount ?? data.total ?? 0;
+            const nextTrash = data.trashCount ?? 0;
+            setActiveCount(nextActive);
+            setTrashCount(nextTrash);
+            onTotalChange?.(nextActive);
         } catch (err) {
             setPageError(
                 err?.response?.data?.message || 'Failed to load members.'
@@ -66,8 +86,8 @@ function ManageMembers({
     };
 
     useEffect(() => {
-        loadMembers();
-    }, []);
+        loadMembers(viewMode);
+    }, [viewMode]);
 
     useEffect(() => {
         if (addModalOpen) {
@@ -106,6 +126,7 @@ function ManageMembers({
     const handleSaveMember = async (e) => {
         e.preventDefault();
         setFormError('');
+        setPageInfo('');
 
         const cleanName = form.name.trim();
         const cleanEmail = form.email.trim().toLowerCase();
@@ -156,13 +177,20 @@ function ManageMembers({
                         m._id === editingMember._id ? data.member : m
                     )
                 );
+                setPageInfo(`Updated ${data.member.name}.`);
             } else {
                 const data = await createMember(payload);
-                setMembers((prev) => {
-                    const updated = [...prev, data.member];
-                    onTotalChange?.(updated.length);
-                    return updated;
+                if (viewMode !== 'active') {
+                    setViewMode('active');
+                } else {
+                    setMembers((prev) => [...prev, data.member]);
+                }
+                setActiveCount((prev) => {
+                    const next = prev + 1;
+                    onTotalChange?.(next);
+                    return next;
                 });
+                setPageInfo(`Added ${data.member.name}.`);
             }
             closeFormModal();
         } catch (err) {
@@ -175,27 +203,75 @@ function ManageMembers({
         }
     };
 
+    const handleToggleBlock = async (member) => {
+        const nextBlocked = !(member.isBlocked || member.isTempLocked);
+        try {
+            setBusyMemberId(member._id);
+            setPageError('');
+            setPageInfo('');
+            const data = await toggleBlockMember(member._id, nextBlocked);
+            setMembers((prev) =>
+                prev.map((m) => (m._id === member._id ? data.member : m))
+            );
+            setPageInfo(data.message);
+        } catch (err) {
+            setPageError(
+                err?.response?.data?.message ||
+                    'Failed to update block status.'
+            );
+        } finally {
+            setBusyMemberId(null);
+        }
+    };
+
     const handleConfirmRemove = async () => {
         if (!removingMember) return;
         try {
             setSubmitting(true);
             setPageError('');
-            await deleteMember(removingMember._id);
-            setMembers((prev) => {
-                const updated = prev.filter(
-                    (m) => m._id !== removingMember._id
-                );
-                onTotalChange?.(updated.length);
-                return updated;
+            setPageInfo('');
+            const data = await deleteMember(removingMember._id);
+            setMembers((prev) =>
+                prev.filter((m) => m._id !== removingMember._id)
+            );
+            setActiveCount((prev) => {
+                const next = Math.max(0, prev - 1);
+                onTotalChange?.(next);
+                return next;
             });
+            setTrashCount((prev) => prev + 1);
+            setPageInfo(data.message || 'Member moved to Trash Bin.');
             setRemovingMember(null);
         } catch (err) {
             setPageError(
-                err?.response?.data?.message || 'Failed to remove member.'
+                err?.response?.data?.message || 'Failed to move member to Trash.'
             );
             setRemovingMember(null);
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    const handleRestore = async (member) => {
+        try {
+            setBusyMemberId(member._id);
+            setPageError('');
+            setPageInfo('');
+            const data = await restoreMember(member._id);
+            setMembers((prev) => prev.filter((m) => m._id !== member._id));
+            setTrashCount((prev) => Math.max(0, prev - 1));
+            setActiveCount((prev) => {
+                const next = prev + 1;
+                onTotalChange?.(next);
+                return next;
+            });
+            setPageInfo(data.message || 'Member restored from Trash Bin.');
+        } catch (err) {
+            setPageError(
+                err?.response?.data?.message || 'Failed to restore member.'
+            );
+        } finally {
+            setBusyMemberId(null);
         }
     };
 
@@ -207,7 +283,9 @@ function ManageMembers({
             (member.name || '').toLowerCase().includes(normalizedQuery) ||
             (member.email || '').toLowerCase().includes(normalizedQuery) ||
             roomLabel.includes(normalizedQuery) ||
-            (member.mobile || '').includes(normalizedQuery.replace(/\D/g, '') || normalizedQuery)
+            (member.mobile || '').includes(
+                normalizedQuery.replace(/\D/g, '') || normalizedQuery
+            )
         );
     });
 
@@ -240,6 +318,52 @@ function ManageMembers({
                             onChange={(e) => setSearch(e.target.value)}
                         />
                     </div>
+
+                    <div className="members-view-tabs" role="tablist">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={viewMode === 'active'}
+                            className={`members-view-tab ${
+                                viewMode === 'active' ? 'active' : ''
+                            }`}
+                            onClick={() => setViewMode('active')}
+                        >
+                            <span>Members</span>
+                            <span className="members-tab-count">
+                                {activeCount}
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={viewMode === 'trash'}
+                            className={`members-view-tab ${
+                                viewMode === 'trash' ? 'active' : ''
+                            }`}
+                            onClick={() => setViewMode('trash')}
+                        >
+                            <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                            >
+                                <path d="M3 6h18" />
+                                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                            </svg>
+                            <span>Trash Bin</span>
+                            <span className="members-tab-count members-tab-count--trash">
+                                {trashCount}
+                            </span>
+                        </button>
+                    </div>
                 </div>
 
                 {pageError && (
@@ -248,13 +372,25 @@ function ManageMembers({
                     </div>
                 )}
 
+                {pageInfo && (
+                    <div className="members-info-banner" role="status">
+                        {pageInfo}
+                    </div>
+                )}
+
                 {loading ? (
-                    <div className="members-state-box">Loading members...</div>
+                    <div className="members-state-box">
+                        {viewMode === 'trash'
+                            ? 'Loading Trash Bin...'
+                            : 'Loading members...'}
+                    </div>
                 ) : filteredMembers.length === 0 ? (
                     <div className="members-state-box">
                         {search
                             ? 'No members match your search.'
-                            : 'No members found. Click "+ Add Member" to add one.'}
+                            : viewMode === 'trash'
+                              ? 'Trash Bin is empty.'
+                              : 'No members found. Click "Add Member" to add one.'}
                     </div>
                 ) : (
                     <div className="members-table-wrap">
@@ -265,7 +401,11 @@ function ManageMembers({
                                     <th>Room</th>
                                     <th>Mobile Number</th>
                                     <th>Diet</th>
-                                    <th>Cycle Status</th>
+                                    <th>
+                                        {viewMode === 'trash'
+                                            ? 'Removed On'
+                                            : 'Cycle Status'}
+                                    </th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
@@ -275,18 +415,40 @@ function ManageMembers({
                                         String(member._id) ===
                                         String(currentUser?._id);
                                     const formattedRoom = formatRoom(member.room);
+                                    const isRestricted =
+                                        member.isBlocked || member.isTempLocked;
+                                    const isBusy = busyMemberId === member._id;
 
                                     return (
-                                        <tr key={member._id}>
+                                        <tr
+                                            key={member._id}
+                                            className={
+                                                member.isBlocked
+                                                    ? 'member-row--blocked'
+                                                    : ''
+                                            }
+                                        >
                                             <td>
                                                 <div className="member-name-wrap">
                                                     <div className="member-name-cell">
                                                         <span>{member.name}</span>
-                                                        {member.role === 'admin' && (
+                                                        {member.role ===
+                                                            'admin' && (
                                                             <span className="member-role-tag">
                                                                 Admin
                                                             </span>
                                                         )}
+                                                        {member.isBlocked && (
+                                                            <span className="member-blocked-tag">
+                                                                Blocked
+                                                            </span>
+                                                        )}
+                                                        {!member.isBlocked &&
+                                                            member.isTempLocked && (
+                                                                <span className="member-locked-tag">
+                                                                    5-Attempt Locked
+                                                                </span>
+                                                            )}
                                                     </div>
                                                     {member.email && (
                                                         <span className="member-email-sub">
@@ -319,43 +481,101 @@ function ManageMembers({
                                                 </span>
                                             </td>
                                             <td>
-                                                <span
-                                                    className={`cycle-badge ${
-                                                        member.cycleStatus === 'Due'
-                                                            ? 'cycle-badge--due'
-                                                            : 'cycle-badge--active'
-                                                    }`}
-                                                >
-                                                    {member.cycleStatus || 'Active'}
-                                                </span>
+                                                {viewMode === 'trash' ? (
+                                                    formatDate(member.deletedAt)
+                                                ) : (
+                                                    <span
+                                                        className={`cycle-badge ${
+                                                            member.cycleStatus ===
+                                                            'Due'
+                                                                ? 'cycle-badge--due'
+                                                                : 'cycle-badge--active'
+                                                        }`}
+                                                    >
+                                                        {member.cycleStatus ||
+                                                            'Active'}
+                                                    </span>
+                                                )}
                                             </td>
                                             <td>
-                                                <div className="member-actions">
-                                                    <button
-                                                        type="button"
-                                                        className="member-action-btn member-action-btn--edit"
-                                                        onClick={() =>
-                                                            openEditModal(member)
-                                                        }
-                                                    >
-                                                        Edit
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="member-action-btn member-action-btn--remove"
-                                                        disabled={isSelf}
-                                                        title={
-                                                            isSelf
-                                                                ? 'Cannot remove your active admin account'
-                                                                : 'Remove member'
-                                                        }
-                                                        onClick={() =>
-                                                            setRemovingMember(member)
-                                                        }
-                                                    >
-                                                        Remove
-                                                    </button>
-                                                </div>
+                                                {viewMode === 'trash' ? (
+                                                    <div className="member-actions">
+                                                        <button
+                                                            type="button"
+                                                            className="member-action-btn member-action-btn--restore"
+                                                            disabled={isBusy}
+                                                            onClick={() =>
+                                                                handleRestore(
+                                                                    member
+                                                                )
+                                                            }
+                                                        >
+                                                            {isBusy
+                                                                ? 'Restoring...'
+                                                                : 'Restore'}
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <div className="member-actions">
+                                                        <button
+                                                            type="button"
+                                                            className="member-action-btn member-action-btn--edit"
+                                                            onClick={() =>
+                                                                openEditModal(
+                                                                    member
+                                                                )
+                                                            }
+                                                        >
+                                                            Edit
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className={`member-action-btn ${
+                                                                isRestricted
+                                                                    ? 'member-action-btn--unblock'
+                                                                    : 'member-action-btn--block'
+                                                            }`}
+                                                            disabled={
+                                                                isSelf || isBusy
+                                                            }
+                                                            title={
+                                                                isSelf
+                                                                    ? 'Cannot block your active admin account'
+                                                                    : isRestricted
+                                                                      ? 'Unblock member'
+                                                                      : 'Block member'
+                                                            }
+                                                            onClick={() =>
+                                                                handleToggleBlock(
+                                                                    member
+                                                                )
+                                                            }
+                                                        >
+                                                            {isBusy
+                                                                ? '...'
+                                                                : isRestricted
+                                                                  ? 'Unblock'
+                                                                  : 'Block'}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="member-action-btn member-action-btn--remove"
+                                                            disabled={isSelf}
+                                                            title={
+                                                                isSelf
+                                                                    ? 'Cannot move your active admin account to Trash'
+                                                                    : 'Move to Trash Bin'
+                                                            }
+                                                            onClick={() =>
+                                                                setRemovingMember(
+                                                                    member
+                                                                )
+                                                            }
+                                                        >
+                                                            Remove
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </td>
                                         </tr>
                                     );
@@ -631,10 +851,10 @@ function ManageMembers({
                         onClick={(e) => e.stopPropagation()}
                         role="dialog"
                         aria-modal="true"
-                        aria-label="Confirm Remove Member"
+                        aria-label="Move Member to Trash Bin"
                     >
                         <div className="modal-header">
-                            <h3 className="modal-title">Remove Member</h3>
+                            <h3 className="modal-title">Move to Trash Bin</h3>
                             <button
                                 type="button"
                                 className="modal-close-btn"
@@ -646,11 +866,11 @@ function ManageMembers({
                         </div>
 
                         <p className="admin-card-subtitle">
-                            Are you sure you want to remove{' '}
-                            <strong>{removingMember.name}</strong> (
+                            Move <strong>{removingMember.name}</strong> (
                             {removingMember.email ||
                                 formatMobile(removingMember.mobile)}
-                            )? They will no longer be able to sign in.
+                            ) to the Trash Bin? Their data stays saved in the
+                            database and you can restore them anytime.
                         </p>
 
                         <div
@@ -670,7 +890,7 @@ function ManageMembers({
                                 disabled={submitting}
                                 onClick={handleConfirmRemove}
                             >
-                                {submitting ? 'Removing...' : 'Remove'}
+                                {submitting ? 'Moving...' : 'Move to Trash'}
                             </button>
                         </div>
                     </div>

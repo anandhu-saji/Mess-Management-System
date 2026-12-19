@@ -1,6 +1,19 @@
 import axios from 'axios';
 
 export const TOKEN_KEY = 'messmate_token';
+export const DEVICE_ID_KEY = 'messmate_device_id';
+
+export function getDeviceId() {
+    let deviceId = localStorage.getItem(DEVICE_ID_KEY);
+    if (!deviceId) {
+        deviceId =
+            typeof crypto !== 'undefined' && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem(DEVICE_ID_KEY, deviceId);
+    }
+    return deviceId;
+}
 
 const axiosClient = axios.create({
     baseURL: import.meta.env.VITE_API_URL || '/api',
@@ -14,6 +27,7 @@ axiosClient.interceptors.request.use((config) => {
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
     }
+    config.headers['x-device-id'] = getDeviceId();
     return config;
 });
 

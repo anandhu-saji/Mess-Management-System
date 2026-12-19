@@ -3,12 +3,14 @@
     border: 1px solid #e6ebf1;
     border-radius: 16px;
     padding: 20px 24px 12px;
+    width: 100%;
 }
 
 .members-toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 18px;
 }
@@ -18,7 +20,7 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    max-width: 340px;
+    max-width: 360px;
     height: 40px;
     padding: 0 14px;
     background-color: #f8fafc;
@@ -46,6 +48,55 @@
     color: #94a3b8;
 }
 
+.members-view-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+    background-color: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+.members-view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: #475569;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.members-view-tab:hover {
+    color: #0f172a;
+}
+
+.members-view-tab.active {
+    background-color: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.members-tab-count {
+    font-size: 0.72rem;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background-color: #e2e8f0;
+    color: #334155;
+}
+
+.members-view-tab.active .members-tab-count--trash {
+    background-color: #fee2e2;
+    color: #b91c1c;
+}
+
 .members-table-wrap {
     width: 100%;
     overflow-x: auto;
@@ -54,7 +105,7 @@
 .members-table {
     width: 100%;
     border-collapse: collapse;
-    min-width: 700px;
+    min-width: 780px;
 }
 
 .members-table th {
@@ -88,6 +139,11 @@
     background-color: #fafbfc;
 }
 
+.member-row--blocked {
+    background-color: #f8fafc;
+    opacity: 0.82;
+}
+
 .member-name-wrap {
     display: flex;
     flex-direction: column;
@@ -97,7 +153,8 @@
 .member-name-cell {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
     font-weight: 600;
     color: #0f172a;
 }
@@ -114,6 +171,24 @@
     border-radius: 999px;
     background-color: #e2e8f0;
     color: #334155;
+}
+
+.member-blocked-tag {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background-color: #1e293b;
+    color: #f8fafc;
+}
+
+.member-locked-tag {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background-color: #fef3c7;
+    color: #92400e;
 }
 
 .member-room-empty {
@@ -167,6 +242,7 @@
     font-size: 0.76rem;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -181,6 +257,36 @@
     border-color: #94a3b8;
 }
 
+.member-action-btn--block {
+    background-color: #fef3c7;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+}
+
+.member-action-btn--block:hover:not(:disabled) {
+    background-color: #fde68a;
+}
+
+.member-action-btn--unblock {
+    background-color: #d3f4e3;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+}
+
+.member-action-btn--unblock:hover:not(:disabled) {
+    background-color: #a7f3d0;
+}
+
+.member-action-btn--restore {
+    background-color: #d3f4e3;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+}
+
+.member-action-btn--restore:hover:not(:disabled) {
+    background-color: #a7f3d0;
+}
+
 .member-action-btn--remove {
     background-color: #fee2e2;
     border: 1px solid #fecaca;
@@ -191,7 +297,7 @@
     background-color: #fecaca;
 }
 
-.member-action-btn--remove:disabled {
+.member-action-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
 }
@@ -210,6 +316,16 @@
     background-color: #fef2f2;
     border: 1px solid #fecaca;
     color: #b91c1c;
+    font-size: 0.82rem;
+}
+
+.members-info-banner {
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background-color: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
     font-size: 0.82rem;
 }
 

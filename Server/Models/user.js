@@ -52,8 +52,44 @@ const userSchema = new mongoose.Schema(
             type: Boolean,
             default: true,
         },
+        isBlocked: {
+            type: Boolean,
+            default: false,
+        },
+        blockedAt: {
+            type: Date,
+            default: null,
+        },
+        isDeleted: {
+            type: Boolean,
+            default: false,
+        },
+        deletedAt: {
+            type: Date,
+            default: null,
+        },
         pushSubscription: {
             type: Object,
+            default: null,
+        },
+        googleId: {
+            type: String,
+            default: null,
+        },
+        resetOtpHash: {
+            type: String,
+            default: null,
+        },
+        resetOtpExpiresAt: {
+            type: Date,
+            default: null,
+        },
+        failedLoginAttempts: {
+            type: Number,
+            default: 0,
+        },
+        lockUntil: {
+            type: Date,
             default: null,
         },
     },
